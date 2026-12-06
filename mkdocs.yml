@@ -1,0 +1,29 @@
+site_name: eutopia-delegation
+site_description: Handing work to another agent, and knowing which instances exist.
+repo_url: https://github.com/Astra-Lab-Group/eutopia-delegation
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: material/brightness-7, name: Switch to dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: material/brightness-4, name: Switch to light mode}
+  features: [navigation.sections, navigation.top, content.code.copy]
+
+nav:
+  - Subagent: index.md
+  - 子智能体: subagent.md
+  - 星座: constellation.md
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - tables
+  - toc: {permalink: true}
+
+strict: true
