@@ -4,8 +4,8 @@ Two components: starting a subordinate agent, and knowing which instances exist.
 
 | Component | Contract |
 |:--|:--|
-| `eutopia-subagent` | [Subagent](subagent.md) |
-| `eutopia-constellation` | [Constellation](constellation.md) |
+| `eutopia-subagent` | [Subagent](reference/subagent.md) |
+| `eutopia-constellation` | [Constellation](reference/constellation.md) |
 
 **A provider is a value of `config`.** `spawn` gives the child no parent context; `fork` seeds it
 with the parent's completed turns; `acp` runs it in another process. The provider decides what a
@@ -24,8 +24,8 @@ The design this implements is [Eutopia's architecture](https://github.com/Astra-
 
 | 组件 | 契约 |
 |:--|:--|
-| `eutopia-subagent` | [子智能体](subagent.md) |
-| `eutopia-constellation` | [星座](constellation.md) |
+| `eutopia-subagent` | [子智能体](reference/subagent.md) |
+| `eutopia-constellation` | [星座](reference/constellation.md) |
 
 **提供者是 `config` 的一个值。** `spawn` 给孩子没有父上下文；`fork` 用父已完成的轮次为它播种；
 `acp` 把它放到另一个进程里运行。提供者决定一个孩子带着什么开始。

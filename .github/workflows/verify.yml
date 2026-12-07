@@ -33,4 +33,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Bilingual documents and contracts
-        run: guix shell -D -f guix.scm -- make check
+        run: guix shell -D -f guix.scm -- make docs
