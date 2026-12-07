@@ -1,6 +1,6 @@
 # Subagent
 
-English | [中文](#中文)
+English | [中文](subagent.zh.md)
 
 ## Scope
 
@@ -83,6 +83,18 @@ same cascade, which means the effect carries the handle that ends it.
 **A child is an agent with a parent.** That is the whole of the distinction, and it is what makes
 reclamation an effect rather than a protocol.
 
+**A child is a tool of the agent that creates it.** It inherits no identity: the parent chooses
+what it may do, and the deployment's identity — name, role, persona — stays the parent's. What a
+child may call is a subset of what its creator may call, so a delegation cannot widen capability.
+
+**A child may not ask a question.** Asking is a conversation with a person, and a tool does not
+hold one. A child that needs an answer it cannot derive returns the unresolved question in its
+result, and the creator asks. What it may ask about is bounded by the same rule the creator obeys:
+an approval request reaches the direct creator first, not the root of a tree.
+
+**The direct creator answers first.** A child two levels down is approved by its own creator,
+which knows what it was for; an agent higher up knows only that something was delegated.
+
 ## What this component guarantees
 
 | Guarantee | Consequence |
@@ -92,91 +104,3 @@ reclamation an effect rather than a protocol.
 | Context inheritance is a provider property | The choice is about the task, not the transport |
 | Unloading a parent reclaims its children | No orphan survives its parent |
 | Reclamation is the creating effect's revert | No shutdown call to forget |
-## 中文
-
-### 子智能体
-
-#### 范围
-
-本文固定 `eutopia-subagent`：提供者登记表、每个提供者让一个孩子继承什么、以及一个孩子如何被
-回收。它不定义一个智能体——那在
-[智能体](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/agent.zh.md)——它也不定义
-向模型提供委托的那个工具，那属于工具仓里 `eutopia-tool-subagent` 的契约。
-
-#### 一个提供者登记表
-
-**调用者点名一个提供者；提供者启动那个孩子。**
-
-```scheme
-(subagent-start
-  (parent parent-agent)
-  (provider 'fork)          ; spawn | fork | acp
-  (task "Read the migration and report what is missing")
-  (tools '(read_file grep)))
-;; =>
-(subagent-handle
-  (id ...)
-  (agent ...)               ; 孩子，由父拥有
-  (reclaim))                ; 结束它的函数
-```
-
-| 字段 | 含义 |
-|:--|:--|
-| `parent` | 作用域拥有这个孩子的那个智能体 |
-| `provider` | 哪个实现来启动它 |
-| `task` | 孩子被要求做什么 |
-| `tools` | 孩子可以调用什么 |
-
-**提供者是 `config` 的一个值，不是组件。** 提供者按一个名字登记，调用者按那个名字选择。两个
-提供者可以同时被装载；`spawn` 与 `fork` 在「孩子继承什么」上不同，不在它们实现的接口上不同。
-
-#### 每个提供者给孩子什么
-
-| 提供者 | 会话 | 上下文 | 代价 |
-|:--|:--|:--|:--|
-| `spawn` | 全新 | 无——任务就是它所知道的全部 | 最低 |
-| `fork` | 以父已完成的轮次播种 | 父在这次调用之前完成的一切 | 一份前缀拷贝 |
-| `acp` | 它自己的，可能在另一台机器上 | 默认无 | 一个进程与一条连接 |
-
-**`fork` 只用已完成的轮次播种。** 一个包含父当前轮次的种子会携带一次不平衡的工具调用——一次
-结果尚未抵达的调用——而会话无法从那里重放。
-
-**`spawn` 与 `fork` 的区别是孩子开始时带着的上下文，那是关于任务的一个决定。** 必须知道父已经
-确立了什么的孩子需要 `fork`；任务自足的孩子用 `spawn` 更好，因为更小的上下文是更小的代价。
-
-#### 回收
-
-**卸载父会回收它的孩子，经由效应级联。**
-
-| 事件 | 发生什么 |
-|:--|:--|
-| 孩子完成 | 它的结果返回父，它的资源被释放 |
-| 父被卸载 | 它启动过的每一个孩子都被回收 |
-| 一个孩子被直接回收 | 它的句柄上的 `reclaim` 结束它 |
-
-**回收是「创建那个孩子的效应」的逆操作。** 它不是父必须记得去做的一次关闭调用；一个忘了的父
-会留下一个运行中的进程，而组合模型的存在正是为了让它不可能。
-
-**`acp` 是这个保证被检验的那一种。** 另一个进程里的孩子被同一条级联回收，这意味着那个效应
-携带了结束它的句柄。
-
-#### 一个孩子不是什么
-
-| 不是孩子 | 它是什么 |
-|:--|:--|
-| 一个作业 | `eutopia-jobs`——没有自己智能体的后台工作 |
-| 一个目标 | `eutopia-goal`——一个会话之内的状态 |
-| 团队成员的智能体 | `eutopia-team` 是一个协调者之下的若干智能体；每一个仍由某个提供者启动 |
-
-**一个孩子是一个有父的智能体。** 这就是那个区别的全部，也正是它让回收成为一个效应而不是一个
-协议。
-
-#### 本组件保证什么
-
-| 保证 | 后果 |
-|:--|:--|
-| 提供者按名字选择 | 两个提供者可以同时被装载 |
-| `fork` 只用已完成的轮次播种 | 被播种的会话干净地重放 |
-| 上下文继承是提供者的性质 | 选择是关于任务的，不是关于传输的 |
-| 卸载父会回收它的孩子 | 没有孤儿活过它的父 |
-| 回收是创建效应的逆操作 | 没有要记得的关闭调用 |

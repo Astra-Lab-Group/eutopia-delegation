@@ -14,9 +14,13 @@ theme:
   features: [navigation.sections, navigation.top, content.code.copy]
 
 nav:
-  - Subagent: index.md
-  - 子智能体: subagent.md
-  - 星座: constellation.md
+  - Home:
+      - English: index.md
+  - Reference:
+      - Subagent: reference/subagent.md
+      - Subagent (中文): reference/subagent.zh.md
+      - Constellation: reference/constellation.md
+      - Constellation (中文): reference/constellation.zh.md
 
 markdown_extensions:
   - admonition

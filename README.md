@@ -28,8 +28,8 @@ against one interface and are selected by name.
 
 | Document | States |
 |:--|:--|
-| [Subagent](docs/subagent.md) | The registry, the three providers, and how a child is reclaimed |
-| [Constellation](docs/constellation.md) | Which instances exist, and what an instance's role is for |
+| [Subagent](docs/reference/subagent.md) | The registry, the three providers, and how a child is reclaimed |
+| [Constellation](docs/reference/constellation.md) | Which instances exist, and what an instance's role is for |
 
 ## Ground
 
@@ -75,8 +75,8 @@ AGPL-3.0-or-later. See [LICENSE](LICENSE).
 
 | 文档 | 陈述什么 |
 |:--|:--|
-| [子智能体](docs/subagent.md#中文) | 登记表、三种提供者、以及一个孩子如何被回收 |
-| [星座](docs/constellation.md#中文) | 哪些实例存在，以及一个实例的角色是用来做什么的 |
+| [子智能体](docs/reference/subagent.md#中文) | 登记表、三种提供者、以及一个孩子如何被回收 |
+| [星座](docs/reference/constellation.md#中文) | 哪些实例存在，以及一个实例的角色是用来做什么的 |
 
 ## 依据
 
