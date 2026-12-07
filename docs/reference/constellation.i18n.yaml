@@ -1,0 +1,23 @@
+# Bilingual-pair consistency record for constellation.md.
+# Keyed by heading POSITION (1-based ordinals), because a translated
+# heading does not share a slug. The trailing comment names the English
+# section, for a reader. Re-record with:
+#   python3 scripts/verify-pairing.py --write
+/1:  # Constellation
+  en: 4e6c718accd2b3b9
+  zh: e3b0c44298fc1c14
+/2/2:  # Constellation › Scope
+  en: 3bb53065c83de984
+  zh: 42184977335b4dcc
+/3/3:  # Constellation › A registry of instances
+  en: 79a92a1f920dfefe
+  zh: 17ac661e9116fcda
+/4/4:  # Constellation › What a role is for
+  en: 1f5ca840ac8e01dc
+  zh: 051d317ced6f924e
+/5/5:  # Constellation › What the registry does not do
+  en: 44d97196f9ac8281
+  zh: a86b9ba93e4ae4f9
+/6/6:  # Constellation › What this component guarantees
+  en: 230ece5a29a3be59
+  zh: b113f87f6a6c7d95
