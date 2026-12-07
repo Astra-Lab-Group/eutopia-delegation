@@ -4,17 +4,37 @@
 
 SHELL := /bin/bash
 
-.PHONY: check bilingual contracts site clean
+.PHONY: check docs contract site clean
 
-check: bilingual contracts
+# The documents themselves: they hold together, and they say what the
+# architecture says about this repository. Nothing here needs an implementation.
+docs: pairing contracts
 
-# Both languages of every document are present and complete.
-bilingual:
-	python3 scripts/verify-bilingual.py
+# The contracts as executable assertions, against the implementation. This is a
+# different question from whether the documents are sound, and it cannot be
+# answered until there is something to run it against.
+contract: invariants
+
+check: docs contract
+
+# Every bilingual pair was edited together.
+pairing:
+	python3 scripts/verify-pairing.py
 
 # Every component this repository ships has a contract document.
 contracts:
 	python3 scripts/verify-contracts.py
+
+# The contracts in docs/reference/, as executable assertions. The suite is written
+# against the documents, so it runs before there is anything to run it against: with
+# no implementation it fails loudly rather than passing by having nothing to check.
+invariants:
+	@if [ ! -f src/eutopia/subagent.scm ]; then \
+	  echo "no implementation at src/eutopia/subagent.scm"; \
+	  echo "the contract suite cannot run"; \
+	  exit 1; \
+	fi
+	guile -L src test/invariants.scm
 
 site:
 	mkdocs build --clean --strict
