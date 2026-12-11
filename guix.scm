@@ -21,7 +21,7 @@
                 python-mkdocs
                 python-mkdocs-material
                 python-pymdown-extensions))
-  (synopsis "Development environment for delegation")
+  (synopsis "Development environment for eutopia-delegation")
   (description
    "Guile, and the Python interpreter and site toolchain the document checks use. The
 components' own dependencies arrive when the components do.")
