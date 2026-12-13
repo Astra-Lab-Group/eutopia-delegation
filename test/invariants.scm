@@ -241,7 +241,7 @@
   (let* ((c (fresh-constellation))
          (_ (constellation-register! c "gone" (a2a-endpoint "https://gone.test/") 'guardian)))
     (constellation-forget-unreachable! c)
-    (constellation-lookup c "gone")))
+    (and (constellation-lookup c "gone") #t)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 14 — The registry delivers nothing.
