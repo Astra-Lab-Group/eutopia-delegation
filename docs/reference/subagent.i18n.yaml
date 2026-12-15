@@ -9,9 +9,9 @@
 /2/2:  # Subagent › Scope
   en: d10ca3f845dac9d7
   zh: 844f747bb06ca4df
-/3/3:  # Subagent › A registry of providers
-  en: 2b61131ac487d07b
-  zh: e274b4066a5a65b1
+/3/3:  # Subagent › The interface
+  en: b61d24de32b57a3a
+  zh: b97f188da3f62ecf
 /4/4:  # Subagent › What each provider gives the child
   en: 64618b0c6bf1bb4b
   zh: 14a26fba40be808a

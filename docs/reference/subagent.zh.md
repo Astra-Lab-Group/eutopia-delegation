@@ -7,29 +7,45 @@
 [智能体](https://github.com/Astra-Lab-Group/eutopia/blob/master/docs/agent.zh.md)——它也不定义
 向模型提供委托的那个工具，那属于工具仓里 `eutopia-tool-subagent` 的契约。
 
-#### 一个提供者登记表
+#### 接口
 
-**调用者点名一个提供者；提供者启动那个孩子。**
+**登记表持有提供者；调用者点名一个，那个提供者启动孩子。**
 
 ```scheme
-(subagent-start
-  (parent parent-agent)
-  (provider 'fork)          ; spawn | fork | acp
-  (task "Read the migration and report what is missing")
-  (tools '(read_file grep)))
-;; =>
-(subagent-handle
-  (id ...)
-  (agent ...)               ; 孩子，由父拥有
-  (reclaim))                ; 结束它的函数
+;; eutopia-subagent —— 提供者的登记表，以及它启动的孩子们
+(make-subagent-registry)                ;; => 一个空登记表，还没挂任何提供者
+
+(register-provider! registry
+  (name 'spawn)                           ;; spawn | fork | acp
+  (start (lambda (parent task tools) ...)))  ;; => 孩子，或为什么没有产出孩子
+
+(start-subagent! registry 'fork "Read the migration and report what is missing"
+  #:parent parent
+  #:tools '(read_file grep))
+;; => 孩子
+
+(subagent-tools child)      ;; 孩子可以调用什么——是创建者工具集的子集
+(subagent-parent child)     ;; 作用域拥有它的那个智能体
+(subagent-live? child)      ;; 一旦回收就是 #f
+(subagent-handle child)     ;; 创建它的效应的逆，作为一个过程
+(reclaim! child)            ;; 执行那个逆
+(unload-agent! parent)      ;; 一次回收该父启动的所有孩子
 ```
 
-| 字段 | 含义 |
+| 调用 | 含义 |
 |:--|:--|
-| `parent` | 作用域拥有这个孩子的那个智能体 |
-| `provider` | 哪个实现来启动它 |
-| `task` | 孩子被要求做什么 |
-| `tools` | 孩子可以调用什么 |
+| `make-subagent-registry` | 一个新的登记表：提供者登记在它上面，孩子由它追踪 |
+| `register-provider! registry name start` | 按名字挂载提供者；同名再次登记会替换前一个 |
+| `start-subagent! registry provider task` | 通过点名的提供者启动一个孩子；`#:parent`、`#:tools`、`#:needs-question` 随调用传入 |
+| `subagent-tools child` | 孩子可以调用的工具集 |
+| `subagent-parent child` | 作用域拥有这个孩子的智能体 |
+| `subagent-live? child` | 孩子是否还存在 |
+| `subagent-handle child` | 创建效应的逆，作为一个过程 |
+| `reclaim! child` | 通过那个逆结束孩子 |
+| `unload-agent! parent` | 一次调用回收该父启动的所有孩子 |
+
+**一个提供者是取三个参数的过程**——父、任务和工具集——返回那个孩子，或说明为什么没有产出
+孩子。登记表按名字选中它；登记表不知道孩子是怎么造出来的。
 
 **提供者是 `config` 的一个值，不是组件。** 提供者按一个名字登记，调用者按那个名字选择。两个
 提供者可以同时被装载；`spawn` 与 `fork` 在「孩子继承什么」上不同，不在它们实现的接口上不同。
