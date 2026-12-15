@@ -172,6 +172,14 @@
   "End the child through its handle."
   ((subagent-handle child)))
 
+(define (reclaim-all! registry)
+  "Reclaim every live child this registry started — the revert of the effect that started
+   them, run when the component that owns the registry unloads."
+  (for-each (lambda (child)
+              (when (subagent-live? child) (reclaim! child)))
+            (registry-children registry))
+  #t)
+
 (define (unload-session! session)
   "Every child SESSION started is reclaimed. This is what the effect cascade calls; a caller
    never has to remember a separate shutdown."
@@ -228,10 +236,10 @@
 (define (component-provides) '(eutopia-subagent))
 (define (component-version) "0.1.0")
 
-(define (subagent-service)
+(define* (subagent-service #:optional registry)
   "What a consumer of this component may call. The service holds one registry: a consumer
    starts children on it through `start`, and a deployment registers providers on it."
-  (let ((registry (make-subagent-registry)))
+  (let ((registry (or registry (make-subagent-registry))))
     (list 'service
           (cons 'registry registry)
           (cons 'make-registry make-subagent-registry)
@@ -247,5 +255,18 @@
           (cons 'agent subagent-agent))))
 
 (define (subagent-effect-body ctx config)
-  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
-  (ctx-provide ctx 'eutopia-subagent (subagent-service)))
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`.
+
+   The registry is a child of this component's own effect: `register-revert!` puts the
+   reclaim in the accumulator the kernel runs when the component unloads, so unloading the
+   component — the effect cascade — ends every child it started. No caller has to remember
+   a shutdown call."
+  (let* ((identity (field config 'identity))
+         (registry (if identity
+                       (make-subagent-registry (list 'identity identity))
+                       (make-subagent-registry))))
+    (ctx-effect ctx
+                (lambda ()
+                  (register-revert! (lambda () (reclaim-all! registry))))
+                "subagent-children")
+    (ctx-provide ctx 'eutopia-subagent (subagent-service registry))))
