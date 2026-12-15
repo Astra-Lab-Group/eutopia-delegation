@@ -10,33 +10,51 @@ inherit, and how a child is reclaimed. It does not define an agent — that is
 define the tool that offers delegation to a model, which is `eutopia-tool-subagent`'s contract in
 the tools repository.
 
-## A registry of providers
+## The interface
 
-**A caller names a provider; the provider starts the child.**
+**A registry holds providers; a caller names one, and that provider starts the child.**
 
 ```scheme
-(subagent-start
-  (parent parent-agent)
-  (provider 'fork)          ; spawn | fork | acp
-  (task "Read the migration and report what is missing")
-  (tools '(read_file grep)))
-;; =>
-(subagent-handle
-  (id ...)
-  (agent ...)               ; the child, owned by the parent
-  (reclaim))                ; the function that ends it
+;; eutopia-subagent — a registry of providers, and the children it starts
+(make-subagent-registry)                ;; => a fresh registry, holding no providers
+
+(register-provider! registry
+  (name 'spawn)                           ;; spawn | fork | acp
+  (start (lambda (parent task tools) ...)))  ;; => the child, or why none was produced
+
+(start-subagent! registry 'fork "Read the migration and report what is missing"
+  #:parent parent
+  #:tools '(read_file grep))
+;; => the child
+
+(subagent-tools child)      ;; what the child may call — a subset of the creator's
+(subagent-parent child)     ;; the agent whose scope owns it
+(subagent-live? child)      ;; #f once reclaimed
+(subagent-handle child)     ;; the revert of the effect that created it, as a procedure
+(reclaim! child)            ;; runs that revert
+(unload-agent! parent)      ;; reclaims every child the parent started
 ```
 
-| Field | Meaning |
+| Call | Meaning |
 |:--|:--|
-| `parent` | The agent whose scope owns the child |
-| `provider` | Which implementation starts it |
-| `task` | What the child is asked to do |
-| `tools` | What the child may call |
+| `make-subagent-registry` | A fresh registry: providers are registered on it, children are tracked by it |
+| `register-provider! registry name start` | Mounts a provider under a name; a second registration of the same name replaces the first |
+| `start-subagent! registry provider task` | Starts one child through the named provider; `#:parent`, `#:tools` and `#:needs-question` travel with the call |
+| `subagent-tools child` | The tool set the child may call |
+| `subagent-parent child` | The agent whose scope owns the child |
+| `subagent-live? child` | Whether the child still exists |
+| `subagent-handle child` | The creating effect's revert, as a procedure |
+| `reclaim! child` | Ends the child through that revert |
+| `unload-agent! parent` | Reclaims every child the parent started, in one call |
+
+**A provider is a procedure of three things** — the parent, the task and the tool set — and it
+returns the child, or reports why it produced none. The registry selects it by name; it does not
+know how the child was made.
 
 **A provider is a value of `config`, not a component.** A provider registers under a name, and a
 caller selects by that name. Two providers may be mounted at once; `spawn` and `fork` differ in
 what the child inherits, not in the interface they implement.
+
 
 ## What each provider gives the child
 
