@@ -66,6 +66,13 @@ accumulator.
 caller selects by that name. Two providers may be mounted at once; `spawn` and `fork` differ in
 what the child inherits, not in the interface they implement.
 
+**The component mounts `spawn` and `fork` when the instance can run an agent.** When the
+context provides `eutopia-agent` and `eutopia-agent-loop`, the effect body registers both
+providers on the registry its service holds: `spawn` starts a child agent in a fresh session,
+`fork` seeds that session from the parent's completed turns, and each runs the child's task to
+its conclusion. A deployment that supplies neither keeps a registry with no providers and
+registers its own.
+
 ## What each provider gives the child
 
 | Provider | Session | Context | Cost |

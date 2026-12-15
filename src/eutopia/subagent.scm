@@ -16,6 +16,8 @@
   #:use-module (ice-9 format)
   #:use-module (eutopia service)
   #:use-module (eutopia cordis)
+  #:use-module ((eutopia session) #:hide (id))
+  #:use-module ((eutopia agent) #:hide (id))
   #:export (component-provides component-version
             subagent-effect-body subagent-service
             make-subagent-registry subagent-registry?
@@ -230,6 +232,61 @@
   (subagent-result-field x 'unresolved-question))
 
 ;; ---------------------------------------------------------------------------
+;; The two providers the component mounts
+;; ---------------------------------------------------------------------------
+
+;; subagent.md §What each provider gives the child: `spawn` starts a fresh session and no
+;; context; `fork` seeds from the parent's completed turns. Both start a child agent and run
+;; the loop over it; the answer is what the loop concluded.
+
+(define (completed-entries session)
+  "The parent's completed turns: what a fork may seed. A tool call whose result has not
+   arrived is left out — a session seeded with one cannot be replayed."
+  (filter (lambda (e)
+            (memq (entry-kind-of e) '(task reply tool-result conclusion note summary)))
+          (session-entries session)))
+
+(define (new-child-session seed)
+  "A fresh session, or one seeded with SEED's completed turns."
+  (let ((s (session-open (list 'id "subagent"))))
+    (for-each (lambda (e) (session-append s e)) seed)
+    s))
+
+(define (spawn-provider agent-svc loop-svc)
+  "A provider that starts a child agent in a fresh session and runs its task."
+  (lambda (parent-session task tools)
+    (child-run agent-svc loop-svc (new-child-session '()) task)))
+
+(define (fork-provider agent-svc loop-svc)
+  "A provider that seeds the child from the parent's completed turns."
+  (lambda (parent-session task tools)
+    (let ((seed (if parent-session (completed-entries parent-session) '())))
+      (child-run agent-svc loop-svc (new-child-session seed) task))))
+
+(define (child-run agent-svc loop-svc session task)
+  "Create a child agent over SESSION, run TASK to its conclusion, and return the child,
+   carrying the answer and the stop that ends it."
+  (let* ((created ((service-ref agent-svc 'create)
+                   (list 'session session)
+                   (list 'config (list (list 'id 'subagent)))))
+         (handle (and (pair? created) (eq? (car created) 'created) (cadr created))))
+    (if (not handle)
+        (list 'child (list 'value session)
+              (list 'answer (list 'failed (if (pair? created) (cadr created) 'no-agent))))
+        (let* ((entry (agent-handle-agent handle))
+               (outcome ((service-ref loop-svc 'run) entry (list 'task task)))
+               (answer (if (and (pair? outcome) (eq? (car outcome) 'concluded))
+                           (cadr outcome)
+                           (list 'failed (if (pair? outcome) (car outcome) outcome)))))
+          (list 'child
+                (list 'value session)
+                (list 'answer answer)
+                (list 'stop (lambda ()
+                              (catch #t
+                                (lambda () (agent-handle-reclaim handle))
+                                (lambda (key . args) #f)))))))))
+
+;; ---------------------------------------------------------------------------
 ;; The component
 ;; ---------------------------------------------------------------------------
 
@@ -269,4 +326,12 @@
                 (lambda ()
                   (register-revert! (lambda () (reclaim-all! registry))))
                 "subagent-children")
+    ;; The two providers are mounted when the instance can run an agent: it has an agent
+    ;; registry, the loop, and the session service. A deployment without them has a registry
+    ;; it can register its own providers on.
+    (let ((agents (ctx-ref/unchecked ctx 'eutopia-agent #f))
+          (loop (ctx-ref/unchecked ctx 'eutopia-agent-loop #f)))
+      (when (and agents loop)
+        (register-provider! registry 'spawn (spawn-provider agents loop))
+        (register-provider! registry 'fork (fork-provider agents loop))))
     (ctx-provide ctx 'eutopia-subagent (subagent-service registry))))
