@@ -351,6 +351,59 @@
                     (not (subagent-live? child))))))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Invariant 13 — A spawn child runs the loop and answers with its conclusion.
+;;;
+;;; subagent.md §What each provider gives the child: "spawn | Fresh | None — the task is the
+;;; whole of what it knows."
+;;; ---------------------------------------------------------------------------
+
+(define (stub-agent-service box)
+  "A stub that records, in BOX, the session each create was given; a box because a
+   parameter set! is local to the closure and the caller would never see it."
+  (list 'service
+        (cons 'create (lambda (session-field config)
+                        (vector-set! box 0 (cons (cadr session-field) (vector-ref box 0)))
+                        (list 'created (vector 'handle (list 'agent (cons 'name "child")) #f))))))
+
+(define (stub-loop-service answer)
+  (list 'service
+        (cons 'run (lambda (entry task-fields) (list 'concluded answer)))))
+
+(check-that "a spawn child runs the loop and answers with its conclusion"
+  (let* ((ctx (root-context))
+         (created (vector '())))
+    (ctx-provide ctx 'eutopia-agent (stub-agent-service created))
+    (ctx-provide ctx 'eutopia-agent-loop (stub-loop-service "the answer"))
+    (subagent-effect-body ctx '())
+    (let* ((svc (ctx-ref ctx 'eutopia-subagent))
+           (child ((service-ref svc 'start) 'spawn "task" #:session (fresh-session))))
+      (and (= 1 (length (vector-ref created 0)))
+           (equal? (subagent-result-answer (subagent-await child)) "the answer")
+           (subagent-live? child)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 14 — A fork child is seeded from completed turns only.
+;;;
+;;; subagent.md §What each provider gives the child: "A seed that included the parent's
+;;; current turn would carry an unbalanced tool call."
+;;; ---------------------------------------------------------------------------
+
+(check-that "a fork child is seeded from the parent's completed turns"
+  (let* ((ctx (root-context))
+         (created (vector '()))
+         (parent (fresh-session)))
+    (session-append! parent (test-reply 0))
+    (session-append! parent (test-tool-call 1))
+    (ctx-provide ctx 'eutopia-agent (stub-agent-service created))
+    (ctx-provide ctx 'eutopia-agent-loop (stub-loop-service "done"))
+    (subagent-effect-body ctx '())
+    (let* ((svc (ctx-ref ctx 'eutopia-subagent))
+           (child ((service-ref svc 'start) 'fork "task" #:session parent))
+           (seed (cadr (assq 'value (cdr (subagent-value child))))))
+      (and (any reply-entry? (session-entries seed))
+           (not (any tool-call-entry? (session-entries seed)))))))
+
+;;; ---------------------------------------------------------------------------
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
