@@ -1,13 +1,14 @@
 ;;; eutopia-subagent — a registry of providers, and the children they start.
 ;;;
 ;;; Written from docs/reference/subagent.md. The registry owns two things and delegates the
-;;; third: which providers are mounted, which children exist and who owns them, and what a
-;;; child starts with — that last one is the provider's, because it is what `spawn` and
-;;; `fork` differ in.
+;;; third: which providers are mounted, which children exist and which session owns them,
+;;; and what a child starts with — that last one is the provider's, because it is what
+;;; `spawn` and `fork` differ in.
 ;;;
-;;; Reclamation is the creating effect's revert. The handle `subagent-handle` returns is
-;;; that revert; `unload-agent!` is what the effect cascade calls when a parent goes away,
-;;; and it exists so that no caller has to remember a shutdown call.
+;;; The parent is a session: the durable direct creator named in the child's record.
+;;; Reclamation belongs to the component that owns the registry — the handle is the revert
+;;; of the creating effect — so unloading the component runs its accumulator and ends the
+;;; children without anybody having to remember a shutdown call.
 
 (define-module (eutopia subagent)
   #:use-module (srfi srfi-1)
@@ -20,29 +21,41 @@
             make-subagent-registry subagent-registry?
             register-provider! register-answerer!
             start-subagent! subagent-tools subagent-task subagent-parent
-            subagent-live? subagent-value subagent-agent subagent-handle
-            reclaim! unload-agent! request-approval!))
+            subagent-live? subagent-value subagent-agent subagent-await
+            subagent-result? subagent-result-id subagent-result-status
+            subagent-result-answer subagent-result-unresolved-question
+            subagent-handle reclaim! unload-session! request-approval!))
 
 ;; ---------------------------------------------------------------------------
 ;; The registry
 ;; ---------------------------------------------------------------------------
 
 (define-record-type <registry>
-  (make-registry providers children answerer counter)
+  (make-registry providers children answerer counter identity)
   subagent-registry?
   (providers registry-providers set-registry-providers!)
   (children  registry-children  set-registry-children!)
   (answerer  registry-answerer  set-registry-answerer!)
-  (counter   registry-counter   set-registry-counter!))
+  (counter   registry-counter   set-registry-counter!)
+  (identity  registry-identity))
 
-;; Every registry is remembered so that unloading a parent can find the children it started
-;; without the parent itself holding a registry handle. The list is bookkeeping, not state a
-;; consumer reads: a registry answers the same questions with or without it.
+;; Every registry is remembered so that unloading a session can find the children it started
+;; without the caller holding a registry handle. The list is bookkeeping, not state a
+;; consumer reads.
 (define *registries* '())
 
-(define (make-subagent-registry)
-  "A fresh registry: no providers, no children."
-  (let ((registry (make-registry '() '() #f 0)))
+(define (field alist key)
+  "KEY's value in ALIST. Both a dotted pair and a two-element list name the same thing."
+  (let ((p (and (list? alist) (assq key (filter pair? alist)))))
+    (cond ((not p) #f)
+          ((not (pair? (cdr p))) (cdr p))
+          ((null? (cddr p)) (cadr p))
+          (else (cdr p)))))
+
+(define* (make-subagent-registry . fields)
+  "A fresh registry: no providers, no children. `(identity (name ...) (role ...))` is the
+   deployment identity a child carries; a child has no identity of its own."
+  (let ((registry (make-registry '() '() #f 0 (field fields 'identity))))
     (set! *registries* (cons registry *registries*))
     registry))
 
@@ -86,17 +99,9 @@
   (live?      subagent-live? set-subagent-live?!)
   (unresolved subagent-unresolved set-subagent-unresolved!))
 
-(define (field alist key)
-  "KEY's value in ALIST. Both a dotted pair and a two-element list name the same thing."
-  (let ((p (and (list? alist) (assq key (filter pair? alist)))))
-    (cond ((not p) #f)
-          ((not (pair? (cdr p))) (cdr p))
-          ((null? (cddr p)) (cadr p))
-          (else (cdr p)))))
-
-;; A provider that owns a resource returns `(child (value ...) (stop <procedure>))`. The
-;; handle calls that procedure, so reclaiming a child in another process ends the process
-;; rather than only forgetting it. A provider with no resource returns its value directly.
+;; A provider that owns a resource returns `(child (value ...) (stop <procedure>)
+;; (answer ...) (unresolved-question ...))`. The optional fields are read the same way; a
+;; provider with no resource returns its value directly.
 (define (child-mark? v) (and (pair? v) (eq? (car v) 'child)))
 
 (define (child-value-of v)
@@ -104,6 +109,12 @@
 
 (define (child-stop-of v)
   (and (child-mark? v) (field (cdr v) 'stop)))
+
+(define (child-answer-of v)
+  (and (child-mark? v) (field (cdr v) 'answer)))
+
+(define (child-unresolved-of v)
+  (and (child-mark? v) (field (cdr v) 'unresolved-question)))
 
 (define (narrow-tools requested parent-tools)
   "The tools a child may call: at most what its creator could call, and never the asking
@@ -115,27 +126,36 @@
     (remove (lambda (t) (eq? t 'ask_user_question)) allowed)))
 
 (define* (start-subagent! registry provider task
-                          #:key (parent #f) (tools '()) (parent-tools #f)
+                          #:key (session #f) (tools '()) (parent-tools #f)
                           (needs-question #f))
-  "Start one child through the provider named PROVIDER. The child's tools are narrowed here,
-   so no provider can widen what its caller could do; what the child starts with is the
-   provider's business."
+  "Start one child through the provider named PROVIDER. SESSION is the durable direct
+   creator the child's record names. The child's tools are narrowed here, so no provider
+   can widen what its caller could do; what the child starts with is the provider's
+   business."
   (let ((start (assq-ref (registry-providers registry) provider)))
     (unless start
       (throw 'subagent-no-provider provider))
     (let* ((allowed (narrow-tools tools parent-tools))
-           (value (start parent task allowed))
+           (value (start session task allowed))
            (child (make-subagent (next-id registry) provider task allowed
-                                 parent value registry #t needs-question)))
+                                 session value registry #t
+                                 (or needs-question (child-unresolved-of value)))))
       (set-registry-children! registry (cons child (registry-children registry)))
       child)))
 
+(define (identity-part identity key)
+  (let ((inner (cond ((not (pair? identity)) '())
+                     ((eq? (car identity) 'identity) (cdr identity))
+                     (else identity))))
+    (field inner key)))
+
 (define (subagent-agent child)
   "The child as an agent: it carries the deployment's identity, and no identity of its own."
-  (let ((parent (subagent-parent child)))
+  (let* ((registry (subagent-registry child))
+         (identity (registry-identity registry)))
     (list 'agent
-          (cons 'name (and parent (field parent 'name)))
-          (cons 'role (and parent (field parent 'role)))
+          (cons 'name (identity-part identity 'name))
+          (cons 'role (identity-part identity 'role))
           (cons 'own-identity #f))))
 
 (define (subagent-handle child)
@@ -152,15 +172,15 @@
   "End the child through its handle."
   ((subagent-handle child)))
 
-(define (unload-agent! parent)
-  "Every child PARENT started is reclaimed. This is what the effect cascade calls; a caller
+(define (unload-session! session)
+  "Every child SESSION started is reclaimed. This is what the effect cascade calls; a caller
    never has to remember a separate shutdown."
   (let ((reclaimed 0))
     (for-each
      (lambda (registry)
        (for-each (lambda (child)
                    (when (and (subagent-live? child)
-                              (eq? (subagent-parent child) parent))
+                              (eq? (subagent-parent child) session))
                      (reclaim! child)
                      (set! reclaimed (+ reclaimed 1))))
                  (registry-children registry)))
@@ -178,6 +198,30 @@
         (list 'unanswered question))))
 
 ;; ---------------------------------------------------------------------------
+;; Awaiting
+;; ---------------------------------------------------------------------------
+
+(define (subagent-await child)
+  "The child's result. An answer it could not derive arrives as the unresolved question for
+   the creator to ask."
+  (let ((answer (child-answer-of (subagent-value child))))
+    (list 'subagent-result
+          (list 'id (subagent-id child))
+          (list 'status (cond ((not (subagent-live? child)) 'reclaimed)
+                              (answer 'complete)
+                              (else 'running)))
+          (list 'answer answer)
+          (list 'unresolved-question (subagent-unresolved child)))))
+
+(define (subagent-result? x) (and (pair? x) (eq? (car x) 'subagent-result)))
+(define (subagent-result-field result key) (field (cdr result) key))
+(define (subagent-result-id x) (subagent-result-field x 'id))
+(define (subagent-result-status x) (subagent-result-field x 'status))
+(define (subagent-result-answer x) (subagent-result-field x 'answer))
+(define (subagent-result-unresolved-question x)
+  (subagent-result-field x 'unresolved-question))
+
+;; ---------------------------------------------------------------------------
 ;; The component
 ;; ---------------------------------------------------------------------------
 
@@ -185,16 +229,22 @@
 (define (component-version) "0.1.0")
 
 (define (subagent-service)
-  "What a consumer of this component may call."
-  (list 'service
-        (cons 'make-registry make-subagent-registry)
-        (cons 'register-provider! register-provider!)
-        (cons 'register-answerer! register-answerer!)
-        (cons 'start start-subagent!)
-        (cons 'reclaim! reclaim!)
-        (cons 'unload-agent! unload-agent!)
-        (cons 'tools subagent-tools)
-        (cons 'live? subagent-live?)))
+  "What a consumer of this component may call. The service holds one registry: a consumer
+   starts children on it through `start`, and a deployment registers providers on it."
+  (let ((registry (make-subagent-registry)))
+    (list 'service
+          (cons 'registry registry)
+          (cons 'make-registry make-subagent-registry)
+          (cons 'register-provider! register-provider!)
+          (cons 'register-answerer! register-answerer!)
+          (cons 'start (lambda (provider task . kw)
+                         (apply start-subagent! registry provider task kw)))
+          (cons 'await subagent-await)
+          (cons 'reclaim! reclaim!)
+          (cons 'unload-session! unload-session!)
+          (cons 'tools subagent-tools)
+          (cons 'live? subagent-live?)
+          (cons 'agent subagent-agent))))
 
 (define (subagent-effect-body ctx config)
   "The component's effect body. The kernel calls it as `(body instance-ctx config)`."

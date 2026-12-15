@@ -16,45 +16,55 @@ the tools repository.
 
 ```scheme
 ;; eutopia-subagent — a registry of providers, and the children it starts
-(make-subagent-registry)                ;; => a fresh registry, holding no providers
+(make-subagent-registry                  ;; => a fresh registry, holding no providers
+  (identity (name "eunomia") (role orchestrator)))
 
 (register-provider! registry
-  (name 'spawn)                           ;; spawn | fork | acp
-  (start (lambda (parent task tools) ...)))  ;; => the child, or why none was produced
+  (name 'spawn)                                   ;; spawn | fork | acp
+  (start (lambda (parent-session task tools) ...)))  ;; => the child, or why none was produced
 
 (start-subagent! registry 'fork "Read the migration and report what is missing"
-  #:parent parent
+  #:session session                              ;; the session that owns the child's record
   #:tools '(read_file grep))
 ;; => the child
 
 (subagent-tools child)      ;; what the child may call — a subset of the creator's
-(subagent-parent child)     ;; the agent whose scope owns it
+(subagent-parent child)     ;; the session whose record owns it
 (subagent-live? child)      ;; #f once reclaimed
+(subagent-agent child)      ;; the child as an agent: the deployment's identity, none of its own
+(subagent-await child)      ;; => (subagent-result (id ...) (status ...) (answer ...) (unresolved-question ...))
 (subagent-handle child)     ;; the revert of the effect that created it, as a procedure
 (reclaim! child)            ;; runs that revert
-(unload-agent! parent)      ;; reclaims every child the parent started
+(unload-session! session)   ;; reclaims every child that session started
 ```
 
 | Call | Meaning |
 |:--|:--|
-| `make-subagent-registry` | A fresh registry: providers are registered on it, children are tracked by it |
+| `make-subagent-registry` | A fresh registry: providers are registered on it, children are tracked by it; `(identity ...)` is the deployment identity a child carries |
 | `register-provider! registry name start` | Mounts a provider under a name; a second registration of the same name replaces the first |
-| `start-subagent! registry provider task` | Starts one child through the named provider; `#:parent`, `#:tools` and `#:needs-question` travel with the call |
+| `start-subagent! registry provider task` | Starts one child through the named provider; `#:session`, `#:tools`, `#:parent-tools` and `#:needs-question` travel with the call |
 | `subagent-tools child` | The tool set the child may call |
-| `subagent-parent child` | The agent whose scope owns the child |
+| `subagent-parent child` | The session whose record owns the child — its durable direct creator |
 | `subagent-live? child` | Whether the child still exists |
+| `subagent-agent child` | The child as an agent: the registry's identity, and no identity of its own |
+| `subagent-await child` | The child's result: identifier, status, answer, unresolved question |
 | `subagent-handle child` | The creating effect's revert, as a procedure |
 | `reclaim! child` | Ends the child through that revert |
-| `unload-agent! parent` | Reclaims every child the parent started, in one call |
+| `unload-session! session` | Reclaims every child the session started, in one call |
 
-**A provider is a procedure of three things** — the parent, the task and the tool set — and it
-returns the child, or reports why it produced none. The registry selects it by name; it does not
-know how the child was made.
+**A provider is a procedure of three things** — the parent session, the task and the tool set —
+and it returns the child, or reports why it produced none. The registry selects it by name; it
+does not know how the child was made.
+
+**The parent is a session; reclamation belongs to the component that owns the registry.** The
+session is the durable direct creator: the child's record names it, and a lookup finds a
+session's children by it. Reclamation is the effect cascade of the owning component —
+`subagent-handle` is the revert of the creating effect, and unloading the component runs its
+accumulator.
 
 **A provider is a value of `config`, not a component.** A provider registers under a name, and a
 caller selects by that name. Two providers may be mounted at once; `spawn` and `fork` differ in
 what the child inherits, not in the interface they implement.
-
 
 ## What each provider gives the child
 
