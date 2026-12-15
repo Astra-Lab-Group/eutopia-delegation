@@ -405,5 +405,15 @@
 
 ;;; ---------------------------------------------------------------------------
 
+;;; assembly.md §What a component is: component-provides, component-version and the effect
+;;; body named after the component.
+(check-that "eutopia-constellation exports the component contract"
+  (let ((iface (resolve-interface '(eutopia constellation))))
+    (and (module-variable iface 'component-provides)
+         (module-variable iface 'component-version)
+         (module-variable iface 'constellation-effect-body)
+         (equal? ((variable-ref (module-variable iface 'component-provides))) '(eutopia-constellation))
+         #t)))
+
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))

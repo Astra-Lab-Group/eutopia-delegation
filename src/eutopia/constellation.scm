@@ -9,7 +9,9 @@
 (define-module (eutopia constellation)
   #:use-module (srfi srfi-1)
   #:use-module (srfi srfi-9)
-  #:export (fresh-constellation constellation-register! constellation-lookup
+  #:use-module (eutopia cordis)
+  #:export (component-provides component-version constellation-service constellation-effect-body
+            fresh-constellation constellation-register! constellation-lookup
             constellation-rows constellation-forget-unreachable! register-deliverer!
             registry? registry-name registry-endpoint registry-role
             registry-grants registry-permitted?
@@ -85,3 +87,25 @@
    that vanished because a probe failed would hide the deployment's shape exactly when part of it
    is down."
   c)
+
+
+;; ---------------------------------------------------------------------------
+;; The component
+;; ---------------------------------------------------------------------------
+
+(define (component-provides) '(eutopia-constellation))
+(define (component-version) "0.1.0")
+
+(define (constellation-service c)
+  "What a consumer of this component may call, over the registry C."
+  (list 'service
+        (cons 'register! (lambda (name endpoint role)
+                           (constellation-register! c name endpoint role)))
+        (cons 'lookup (lambda (name) (constellation-lookup c name)))
+        (cons 'rows (lambda () (constellation-rows c)))
+        (cons 'forget-unreachable! (lambda () (constellation-forget-unreachable! c)))
+        (cons 'register-deliverer! (lambda (deliver) (register-deliverer! c deliver)))))
+
+(define (constellation-effect-body ctx config)
+  "The component's effect body. The kernel calls it as `(body instance-ctx config)`."
+  (ctx-provide ctx 'eutopia-constellation (constellation-service (fresh-constellation))))
