@@ -90,6 +90,11 @@ composition model exists to make that impossible.
 **`acp` is the case this guarantee is tested by.** A child in another process is reclaimed by the
 same cascade, which means the effect carries the handle that ends it.
 
+**A provider that owns a resource returns `(child (value ...) (stop <procedure>))`.** The handle
+calls `stop`; a provider with no resource returns its value directly, and the handle only marks
+the child ended. A child in another process therefore ends the process when it is reclaimed,
+rather than only being forgotten.
+
 ## What a child is not
 
 | Not a child | What it is |
