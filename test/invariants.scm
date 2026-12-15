@@ -13,6 +13,8 @@
 
 (use-modules (srfi srfi-1)
              (ice-9 format)
+             (eutopia cordis)
+             (eutopia service)
              (eutopia session)
              (eutopia subagent)
              (eutopia constellation))
@@ -327,6 +329,26 @@
       (reclaim! child)
       (and (= stopped 1)
            (not (subagent-live? child))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Invariant 12 — Unloading the component reclaims its children (the effect cascade).
+;;;
+;;; subagent.md §Reclamation: "Unloading the parent reclaims its children, through the
+;;; effect cascade." delegation.md: "A subagent is an effect on its parent component. When
+;;; the parent unloads, its accumulator is applied and the subagent is terminated."
+;;; ---------------------------------------------------------------------------
+
+(check-that "unloading the component reclaims every child it started"
+  (let* ((ctx (root-context))
+         (def (component 'eutopia-subagent '() subagent-effect-body))
+         (unload (ctx-use ctx def '())))
+    (let* ((svc (ctx-ref ctx 'eutopia-subagent))
+           (registry (service-ref svc 'registry)))
+      ((service-ref svc 'register-provider!) registry 'spawn (make-spawn-provider))
+      (let ((child ((service-ref svc 'start) 'spawn "task" #:session (fresh-session))))
+        (and (subagent-live? child)
+             (begin (unload)
+                    (not (subagent-live? child))))))))
 
 ;;; ---------------------------------------------------------------------------
 
