@@ -13,39 +13,48 @@
 
 ```scheme
 ;; eutopia-subagent —— 提供者的登记表，以及它启动的孩子们
-(make-subagent-registry)                ;; => 一个空登记表，还没挂任何提供者
+(make-subagent-registry                  ;; => 一个空登记表，还没挂任何提供者
+  (identity (name "eunomia") (role orchestrator)))
 
 (register-provider! registry
-  (name 'spawn)                           ;; spawn | fork | acp
-  (start (lambda (parent task tools) ...)))  ;; => 孩子，或为什么没有产出孩子
+  (name 'spawn)                                   ;; spawn | fork | acp
+  (start (lambda (parent-session task tools) ...)))  ;; => 孩子，或为什么没有产出孩子
 
 (start-subagent! registry 'fork "Read the migration and report what is missing"
-  #:parent parent
+  #:session session                              ;; 拥有孩子记录的那个会话
   #:tools '(read_file grep))
 ;; => 孩子
 
 (subagent-tools child)      ;; 孩子可以调用什么——是创建者工具集的子集
-(subagent-parent child)     ;; 作用域拥有它的那个智能体
+(subagent-parent child)     ;; 记录拥有它的那个会话
 (subagent-live? child)      ;; 一旦回收就是 #f
+(subagent-agent child)      ;; 孩子作为智能体：部署的身份，没有它自己的身份
+(subagent-await child)      ;; => (subagent-result (id ...) (status ...) (answer ...) (unresolved-question ...))
 (subagent-handle child)     ;; 创建它的效应的逆，作为一个过程
 (reclaim! child)            ;; 执行那个逆
-(unload-agent! parent)      ;; 一次回收该父启动的所有孩子
+(unload-session! session)   ;; 一次回收该会话启动的所有孩子
 ```
 
 | 调用 | 含义 |
 |:--|:--|
-| `make-subagent-registry` | 一个新的登记表：提供者登记在它上面，孩子由它追踪 |
+| `make-subagent-registry` | 一个新的登记表：提供者登记在它上面，孩子由它追踪；`(identity ...)` 是孩子携带的部署身份 |
 | `register-provider! registry name start` | 按名字挂载提供者；同名再次登记会替换前一个 |
-| `start-subagent! registry provider task` | 通过点名的提供者启动一个孩子；`#:parent`、`#:tools`、`#:needs-question` 随调用传入 |
+| `start-subagent! registry provider task` | 通过点名的提供者启动一个孩子；`#:session`、`#:tools`、`#:parent-tools`、`#:needs-question` 随调用传入 |
 | `subagent-tools child` | 孩子可以调用的工具集 |
-| `subagent-parent child` | 作用域拥有这个孩子的智能体 |
+| `subagent-parent child` | 记录拥有这个孩子的会话——它持久的直接创建者 |
 | `subagent-live? child` | 孩子是否还存在 |
+| `subagent-agent child` | 孩子作为一个智能体：登记表的身份，没有自己的身份 |
+| `subagent-await child` | 孩子的结果：标识、状态、答案、未解决的提问 |
 | `subagent-handle child` | 创建效应的逆，作为一个过程 |
 | `reclaim! child` | 通过那个逆结束孩子 |
-| `unload-agent! parent` | 一次调用回收该父启动的所有孩子 |
+| `unload-session! session` | 一次调用回收该会话启动的所有孩子 |
 
-**一个提供者是取三个参数的过程**——父、任务和工具集——返回那个孩子，或说明为什么没有产出
+**一个提供者是取三个参数的过程**——父会话、任务和工具集——返回那个孩子，或说明为什么没有产出
 孩子。登记表按名字选中它；登记表不知道孩子是怎么造出来的。
+
+**父是一个会话；回收属于拥有登记表的那个组件。** 会话是持久的直接创建者：孩子的记录点名它，
+查找也按它找到某个会话的孩子。回收是拥有登记表的组件的效应级联——`subagent-handle` 是创建效应
+的逆，组件的卸载会跑它的累积器。
 
 **提供者是 `config` 的一个值，不是组件。** 提供者按一个名字登记，调用者按那个名字选择。两个
 提供者可以同时被装载；`spawn` 与 `fork` 在「孩子继承什么」上不同，不在它们实现的接口上不同。

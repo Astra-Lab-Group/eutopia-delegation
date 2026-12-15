@@ -50,20 +50,8 @@
   (let ((p (and (list? alist) (assq key (filter pair? alist)))))
     (and p (cdr p))))
 
-(define (make-test-agent . args)
-  (let loop ((rest args) (name "root") (role 'executor))
-    (cond ((null? rest)
-           (list 'agent (cons 'name name) (cons 'role role)
-                 (cons 'session (session-open (list 'id "parent")))
-                 (cons 'own-identity #f)))
-          ((eq? (car rest) #:name) (loop (cddr rest) (cadr rest) role))
-          ((eq? (car rest) #:role) (loop (cddr rest) name (cadr rest)))
-          (else (loop (cdr rest) name role)))))
-
-(define (agent-name a) (field a 'name))
-(define (agent-role a) (field a 'role))
-(define (agent-session a) (field a 'session))
-(define (agent-has-identity-of-own? a) (and (field a 'own-identity) #t))
+(define (fresh-session)
+  (session-open (list 'id "parent")))
 
 (define (session-append! s e) (session-append s e))
 
@@ -96,7 +84,7 @@
                             (eq? (entry-kind-of e) 'tool-result)
                             (eq? (entry-kind-of e) 'conclusion))
                     (session-append! seed e)))
-                (session-entries (agent-session parent)))
+                (session-entries parent))
       seed)))
 
 ;;; ---------------------------------------------------------------------------
@@ -136,13 +124,13 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "fork seeds completed turns only"
-  (let* ((parent (make-test-agent))
+  (let* ((parent (fresh-session))
          (r (make-subagent-registry)))
     (register-provider! r 'fork (make-fork-provider))
     ;; The parent has one completed turn and one turn in progress.
-    (session-append! (agent-session parent) (test-reply 0))
-    (session-append! (agent-session parent) (test-tool-call 1))
-    (let* ((child (start-subagent! r 'fork "task" #:parent parent))
+    (session-append! parent (test-reply 0))
+    (session-append! parent (test-tool-call 1))
+    (let* ((child (start-subagent! r 'fork "task" #:session parent))
            (seed (subagent-value child)))
       (and (not (any tool-call-entry? (session-entries seed)))
            (any reply-entry? (session-entries seed))))))
@@ -156,12 +144,12 @@
 
 (check-that "spawn and fork differ only in what the child starts with"
   (let* ((r (make-subagent-registry))
-         (parent (make-test-agent)))
+         (parent (fresh-session)))
     (register-provider! r 'spawn (make-spawn-provider))
     (register-provider! r 'fork (make-fork-provider))
-    (session-append! (agent-session parent) (test-reply 0))
-    (let* ((a (start-subagent! r 'spawn "task" #:parent parent))
-           (b (start-subagent! r 'fork "task" #:parent parent)))
+    (session-append! parent (test-reply 0))
+    (let* ((a (start-subagent! r 'spawn "task" #:session parent))
+           (b (start-subagent! r 'fork "task" #:session parent)))
       (and (null? (session-entries (subagent-value a)))
            (not (null? (session-entries (subagent-value b))))))))
 
@@ -174,11 +162,11 @@
 
 (check-that "unloading the parent reclaims its children"
   (let* ((r (make-subagent-registry))
-         (parent (make-test-agent)))
+         (parent (fresh-session)))
     (register-provider! r 'spawn (make-spawn-provider))
-    (let ((children (list (start-subagent! r 'spawn "one" #:parent parent)
-                          (start-subagent! r 'spawn "two" #:parent parent))))
-      (unload-agent! parent)
+    (let ((children (list (start-subagent! r 'spawn "one" #:session parent)
+                          (start-subagent! r 'spawn "two" #:session parent))))
+      (unload-session! parent)
       (every (lambda (c) (not (subagent-live? c))) children))))
 
 ;;; ---------------------------------------------------------------------------
@@ -202,13 +190,13 @@
 ;;; ---------------------------------------------------------------------------
 
 (check-that "a child carries the deployment's identity"
-  (let* ((r (make-subagent-registry))
-         (parent (make-test-agent #:name "eunomia" #:role 'orchestrator)))
+  (let* ((r (make-subagent-registry (list 'identity (list 'name "eunomia") (list 'role 'orchestrator)))))
     (register-provider! r 'spawn (make-spawn-provider))
-    (let ((child (start-subagent! r 'spawn "task" #:parent parent)))
-      (and (string=? (agent-name (subagent-agent child)) (agent-name parent))
-           (eq? (agent-role (subagent-agent child)) (agent-role parent))
-           (not (agent-has-identity-of-own? (subagent-agent child)))))))
+    (let* ((child (start-subagent! r 'spawn "task"))
+           (view (subagent-agent child)))
+      (and (string=? (field view 'name) "eunomia")
+           (eq? (field view 'role) 'orchestrator)
+           (not (field view 'own-identity))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 8 — A child's tool set is a subset of its creator's.
@@ -222,7 +210,6 @@
          (creator-set '(read_file grep write_file)))
     (register-provider! r 'spawn (make-spawn-provider))
     (let* ((child (start-subagent! r 'spawn "task"
-                                   #:parent (make-test-agent)
                                    #:parent-tools creator-set
                                    #:tools '(read_file net)))
            (child-set (subagent-tools child)))
@@ -251,14 +238,16 @@
 
 (check-that "an approval request reaches the direct creator first"
   (let* ((r (make-subagent-registry))
-         (root (make-test-agent #:name "root"))
+         (root (fresh-session))
          (asked '()))
     (register-provider! r 'spawn (make-spawn-provider))
-    (let* ((middle (start-subagent! r 'spawn "middle" #:parent root))
-           (leaf (start-subagent! r 'spawn "leaf" #:parent middle)))
-      (register-answerer! r (lambda (agent question) (set! asked agent) 'allowed))
+    (let* ((middle (start-subagent! r 'spawn "middle" #:session root))
+           (leaf (start-subagent! r 'spawn "leaf" #:session (subagent-value middle))))
+      (register-answerer! r (lambda (creator question) (set! asked creator) 'allowed))
       (request-approval! leaf "may I")
-      (eq? asked middle))))
+      ;; The leaf's direct creator — the session the middle child was given — is asked,
+      ;; not the root session behind it.
+      (eq? asked (subagent-value middle)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Invariant 11 — An instance is registered with three things.
