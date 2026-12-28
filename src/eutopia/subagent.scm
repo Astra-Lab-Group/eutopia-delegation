@@ -310,7 +310,7 @@
 ;; ---------------------------------------------------------------------------
 
 (define (component-provides) '(eutopia-subagent))
-(define (component-version) "0.1.0")
+(define (component-version) "0.2.0")
 
 (define* (subagent-service #:optional registry)
   "What a consumer of this component may call. The service holds one registry: a consumer
