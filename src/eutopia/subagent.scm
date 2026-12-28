@@ -143,6 +143,7 @@
                                  session value registry #t
                                  (or needs-question (child-unresolved-of value)))))
       (set-registry-children! registry (cons child (registry-children registry)))
+      (record-subagent! child 'live)
       child)))
 
 (define (identity-part identity key)
@@ -166,6 +167,7 @@
   (lambda ()
     (when (subagent-live? child)
       (set-subagent-live?! child #f)
+      (record-subagent! child 'reclaimed)
       (let ((stop (child-stop-of (subagent-value child))))
         (when stop (stop))))
     #t))
@@ -173,6 +175,23 @@
 (define (reclaim! child)
   "End the child through its handle."
   ((subagent-handle child)))
+
+;; session.md §Entries a component owns: a child's state belongs to the component that runs it,
+;; and its session is the durable direct creator the record already names (subagent.md §The
+;; parent is a session). It is recorded under the component's own namespace so the record keeps
+;; it across a restart and the projection passes it over — the surface reads the child's state
+;; without the model ever seeing it.
+(define (record-subagent! child event)
+  (let ((session (subagent-parent child)))
+    (when session
+      (session-append session
+                      (session-entry (list 'kind (if (eq? event 'live)
+                                                     'plugin:subagents/live
+                                                     'plugin:subagents/reclaimed))
+                                     (list 'content (list (list 'subagent (subagent-id child))
+                                                          (list 'provider (subagent-provider child))
+                                                          (list 'task (subagent-task child))))
+                                     (list 'producer 'agent))))))
 
 (define (reclaim-all! registry)
   "Reclaim every live child this registry started — the revert of the effect that started
