@@ -16,6 +16,7 @@
              (eutopia cordis)
              (eutopia service)
              (eutopia session)
+             (eutopia history-projection)
              (eutopia subagent)
              (eutopia constellation))
 
@@ -414,6 +415,35 @@
          (module-variable iface 'constellation-effect-body)
          (equal? ((variable-ref (module-variable iface 'component-provides))) '(eutopia-constellation))
          #t)))
+
+;;; ---------------------------------------------------------------------------
+;;; session.md §Entries a component owns: a child's state belongs to the component that runs
+;;; it, and its session is the durable direct creator the record already names (subagent.md
+;;; §The parent is a session). The state goes under the component's own namespace so the
+;;; record keeps it and the projection passes it over.
+;;; ---------------------------------------------------------------------------
+
+(define (subagent-entries session kind)
+  (filter (lambda (e) (eq? (entry-kind-of e) kind)) (session-entries session)))
+
+(check-that "a started child records its state in its parent's session"
+  (let* ((parent (fresh-session))
+         (r (make-subagent-registry)))
+    (register-provider! r 'fork (make-fork-provider))
+    (start-subagent! r 'fork "task" #:session parent)
+    (let ((live (subagent-entries parent 'plugin:subagents/live)))
+      (and (pair? live)
+           (not (visible-entry? (car live)))))))
+
+(check-that "reclaiming a child records the reclaim in its parent's session"
+  (let* ((parent (fresh-session))
+         (r (make-subagent-registry)))
+    (register-provider! r 'fork (make-fork-provider))
+    (let ((child (start-subagent! r 'fork "task" #:session parent)))
+      (reclaim! child)
+      (let ((reclaimed (subagent-entries parent 'plugin:subagents/reclaimed)))
+        (and (pair? reclaimed)
+             (not (visible-entry? (car reclaimed))))))))
 
 (format #t "~%~a passed, ~a failed~%" passed failed)
 (exit (if (zero? failed) 0 1))
